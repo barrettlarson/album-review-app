@@ -1,0 +1,82 @@
+import secrets
+from datetime import timedelta
+from app.models import User, UserSession
+from app.db import get_session
+from app.dependencies import CurrentUser
+from app.security import hash_token
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
+from fastapi import Depends, APIRouter, HTTPException, Response, Cookie, status
+from sqlalchemy import select
+from pwdlib import PasswordHash
+from app.schemas import LoginRequest, SignupRequest, UserOut
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+password_hasher = PasswordHash.recommended()  
+
+@router.post("/signup", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+async def signup(req: SignupRequest, db: AsyncSession = Depends(get_session)):
+    existing_user = await db.scalar(select(User).where(User.username == req.username))
+    
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="username already exists",
+        )
+
+    new_user = User(
+        username=req.username,
+        password_hash=password_hasher.hash(req.password)
+    )
+    db.add(new_user)
+    try: 
+        await db.commit()
+        await db.refresh(new_user)
+        return new_user
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="username already exists"
+        )
+
+@router.post("/login")
+async def login(req: LoginRequest, response: Response, response_model=UserOut, db: AsyncSession = Depends(get_session)):
+    user = await db.scalar(select(User).where(User.username == req.username))
+
+    if not user or not password_hasher.verify(req.password_hash, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="invalid username or password",
+        )
+
+    token = secrets.token_urlsafe(32)
+    SESSION_TTL = timedelta(days=1)
+    response.set_cookie(
+        "session", 
+        token, 
+        httponly=True, 
+        secure=True, 
+        samesite="lax"
+    )
+    
+    db_session = UserSession(
+        token_hash=hash_token(token),
+        user_id=user.id
+    )
+    db.add(db_session)
+    await db.commit()
+    return user
+
+@router.post("/logout")
+async def logout(out: UserOut, response: Response, db: AsyncSession = Depends(get_session)):
+    if out.token_hash:
+        db_session = await db.scalar(select(UserSession).where(UserSession.token_hash == out.token_hash))
+        if db_session:
+            await db.delete(db_session)
+            await db.commit()
+    response.delete_cookie("session")
+
+@router.get("/me", response_model=UserOut)
+async def me(user: CurrentUser):
+    return user
