@@ -14,9 +14,6 @@ class Base(DeclarativeBase):
         "pk": "pk_%(table_name)s",
     })
 
-def default_expiry() -> datetime:
-    return datetime.now(timezone.utc) + timedelta(days=1)
-
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (CheckConstraint("username = lower(username)", name="username_lowercase"),)
@@ -31,7 +28,7 @@ class UserSession(Base):
     token_hash: Mapped[str] = mapped_column(String, primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=default_expiry)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 class Album(Base):
     __tablename__ = "albums"

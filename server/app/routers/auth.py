@@ -1,9 +1,10 @@
 import secrets
-from datetime import timedelta
+from typing import Annotated
+from datetime import datetime, timezone
 from app.models import User, UserSession
 from app.db import get_session
 from app.dependencies import CurrentUser
-from app.security import hash_token
+from app.security import hash_token, SESSION_TTL
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from fastapi import Depends, APIRouter, HTTPException, Response, Cookie, status
@@ -40,38 +41,39 @@ async def signup(req: SignupRequest, db: AsyncSession = Depends(get_session)):
             detail="username already exists"
         )
 
-@router.post("/login")
-async def login(req: LoginRequest, response: Response, response_model=UserOut, db: AsyncSession = Depends(get_session)):
+@router.post("/login", response_model=UserOut)
+async def login(req: LoginRequest, response: Response, db: AsyncSession = Depends(get_session)):
     user = await db.scalar(select(User).where(User.username == req.username))
 
-    if not user or not password_hasher.verify(req.password_hash, user.password_hash):
+    if not user or not password_hasher.verify(req.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid username or password",
         )
 
     token = secrets.token_urlsafe(32)
-    SESSION_TTL = timedelta(days=1)
     response.set_cookie(
-        "session", 
+        "session",
         token, 
         httponly=True, 
         secure=True, 
-        samesite="lax"
+        samesite="lax",
+        max_age=int(SESSION_TTL.total_seconds()),
     )
     
     db_session = UserSession(
         token_hash=hash_token(token),
-        user_id=user.id
+        user_id=user.id,
+        expires_at=datetime.now(timezone.utc()) + SESSION_TTL
     )
     db.add(db_session)
     await db.commit()
     return user
 
 @router.post("/logout")
-async def logout(out: UserOut, response: Response, db: AsyncSession = Depends(get_session)):
-    if out.token_hash:
-        db_session = await db.scalar(select(UserSession).where(UserSession.token_hash == out.token_hash))
+async def logout(response: Response, db: AsyncSession = Depends(get_session), session: Annotated[str | None, Cookie()] = None):
+    if session:
+        db_session = await db.scalar(select(UserSession).where(UserSession.token_hash == hash_token(session)))
         if db_session:
             await db.delete(db_session)
             await db.commit()
