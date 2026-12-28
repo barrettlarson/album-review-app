@@ -1,4 +1,5 @@
 import secrets
+import asyncio
 from typing import Annotated
 from datetime import datetime, timezone
 from app.models import User, UserSession
@@ -27,7 +28,7 @@ async def signup(req: SignupRequest, db: AsyncSession = Depends(get_session)):
 
     new_user = User(
         username=req.username,
-        password_hash=password_hasher.hash(req.password)
+        password_hash=await asyncio.to_thread(password_hasher.hash, req.password)
     )
     db.add(new_user)
     try: 
@@ -45,7 +46,7 @@ async def signup(req: SignupRequest, db: AsyncSession = Depends(get_session)):
 async def login(req: LoginRequest, response: Response, db: AsyncSession = Depends(get_session)):
     user = await db.scalar(select(User).where(User.username == req.username))
 
-    if not user or not password_hasher.verify(req.password, user.password_hash):
+    if not user or not asyncio.to_thread(password_hasher.verify, req.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid username or password",
