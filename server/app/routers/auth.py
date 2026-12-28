@@ -64,7 +64,7 @@ async def login(req: LoginRequest, response: Response, db: AsyncSession = Depend
     db_session = UserSession(
         token_hash=hash_token(token),
         user_id=user.id,
-        expires_at=datetime.now(timezone.utc()) + SESSION_TTL
+        expires_at=datetime.now(timezone.utc) + SESSION_TTL
     )
     db.add(db_session)
     await db.commit()
