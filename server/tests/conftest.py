@@ -37,3 +37,13 @@ async def client(db_session: AsyncSession):
     ) as ac:
         yield ac
     app.dependency_overrides.clear()
+
+@pytest.fixture
+def payload():
+    return {"username": "user", "password": "password123!"}
+
+@pytest.fixture
+async def logged_in_client(client, payload):
+    await client.post("/auth/signup", json=payload)
+    await client.post("/auth/login", json=payload)
+    return client
