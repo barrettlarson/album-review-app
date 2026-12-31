@@ -46,7 +46,7 @@ async def signup(req: SignupRequest, db: AsyncSession = Depends(get_session)):
 async def login(req: LoginRequest, response: Response, db: AsyncSession = Depends(get_session)):
     user = await db.scalar(select(User).where(User.username == req.username))
 
-    if not user or not asyncio.to_thread(password_hasher.verify, req.password, user.password_hash):
+    if not user or not await asyncio.to_thread(password_hasher.verify, req.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid username or password",
